@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>집값 뜯어보기 - 아파트 시세를 땅값·건물값·월세로 나눠 보는 계산기</title>
+<meta name="description" content="아파트 거래시세를 땅값·건물값(원가방식)과 월세(수익방식)로 계산한 값과 나란히 놓아, 각각 시세의 몇 %인지 보여 주는 무료 학습용 계산기.">
+<meta property="og:title" content="집값 뜯어보기 - 아파트 시세를 땅값·건물값·월세로">
+<meta property="og:description" content="공시지가·기본형건축비로 본 땅값+건물값, 국고채 금리로 본 월세 가치가 거래시세의 몇 %인지 한 화면에서.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://henmoogi.github.io/house-price-breakdown/">
+<meta property="og:image" content="https://henmoogi.github.io/house-price-breakdown/og-image.png">
+<meta property="og:locale" content="ko_KR">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+/* layout: 결과 막대(거래시세 100 기준) → 거래시세 입력 → 원가방식·수익방식 입력(넓으면 두 단) → 계산 내역 → 자료 찾는 곳·계산 가정 */
+:root{
+  --bg:#F4F2EE; --surface:#FFFFFF; --ink:#1E1B17; --muted:#625B52; --line:#DED8CF; --soft:#EFEBE4;
+  --cost:#9A4F1C; --cost-bg:#F7E9DD; --inc:#1D6B66; --inc-bg:#DFF0EE; --mark:#1E1B17; --bad:#B3261E; --link:#1D5FA8;
+  --font-body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  --font-num:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#161412; --surface:#201D1A; --ink:#EDE8E1; --muted:#A79F95; --line:#36312B; --soft:#2A2622;
+    --cost:#E39A62; --cost-bg:#3A2A1D; --inc:#6CC3BB; --inc-bg:#173230; --mark:#EDE8E1; --bad:#F2867D; --link:#7FB2EC;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#161412; --surface:#201D1A; --ink:#EDE8E1; --muted:#A79F95; --line:#36312B; --soft:#2A2622;
+  --cost:#E39A62; --cost-bg:#3A2A1D; --inc:#6CC3BB; --inc-bg:#173230; --mark:#EDE8E1; --bad:#F2867D; --link:#7FB2EC;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.6;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:24px 48px}
+.wrap{max-width:980px;margin:0 auto;display:grid;gap:20px}
+.wrap>*,.grid2>*{min-width:0}
+h1{font-size:clamp(24px,5vw,30px);line-height:1.25;margin:0;letter-spacing:-.02em;text-wrap:balance}
+.lede{margin:6px 0 0;color:var(--muted);max-width:64ch}
+h2{font-size:17px;margin:0 0 12px;letter-spacing:-.01em}
+a{color:var(--link)}
+
+/* 결과 막대 */
+.result{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 18px 14px;display:grid;gap:14px}
+.bar-row{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 12px;align-items:center}
+.bar-row .name{font-weight:600;font-size:14px}
+.bar-row.cost .name{color:var(--cost)} .bar-row.inc .name{color:var(--inc)}
+.track{position:relative;height:30px;background:var(--soft);border-radius:6px}
+.fill{position:absolute;left:0;top:0;bottom:0;border-radius:6px;transition:width .25s}
+.bar-row.cost .fill{background:var(--cost)} .bar-row.inc .fill{background:var(--inc)}
+.mark{position:absolute;top:-6px;bottom:-6px;width:0;border-left:2px dashed var(--mark)}
+.figure{grid-column:2;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.pct{font-family:var(--font-num);font-size:clamp(20px,4.6vw,26px);font-weight:600;line-height:1.1}
+.bar-row.cost .pct{color:var(--cost)} .bar-row.inc .pct{color:var(--inc)}
+.amt{font-size:13px;color:var(--muted)}
+.scale-note{font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.scale-note i{display:inline-block;width:0;height:14px;border-left:2px dashed var(--mark)}
+.disclaim{font-size:12px;color:var(--muted);margin:-6px 0 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.lab{min-width:0}
+@media (max-width:520px){.bar-row{grid-template-columns:1fr}.figure{grid-column:1}}
+
+/* 입력 */
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+@media (max-width:780px){.grid2{grid-template-columns:1fr}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:grid;gap:12px}
+.panel.cost{border-top:4px solid var(--cost)} .panel.inc{border-top:4px solid var(--inc)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:10px;align-items:center}
+.row label{font-size:14px}
+.row small,.hint{display:block;font-size:12px;color:var(--muted);line-height:1.45}
+@media (max-width:560px){.row{grid-template-columns:1fr;gap:6px}}
+.eok{display:flex;gap:6px;align-items:center}
+.eok input{width:100%}
+.eok .u{font-size:13px;color:var(--muted);white-space:nowrap}
+input[type=text],select{width:100%;font:inherit;font-family:var(--font-num);font-size:16px;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px;text-align:right;min-width:0}
+select{font-family:var(--font-body);text-align:left}
+input:focus,select:focus,button:focus-visible,summary:focus-visible{outline:2px solid var(--link);outline-offset:1px}
+input.err{border-color:var(--bad)}
+.tag{display:inline-block;font-size:11px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px}
+details.more{border-top:1px dashed var(--line);padding-top:10px}
+details.more>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--muted)}
+details.more[open]>summary{margin-bottom:10px}
+details.more .inner{display:grid;gap:12px}
+.helper{background:var(--soft);border-radius:8px;padding:10px;display:grid;gap:8px}
+.helper .two{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:6px;align-items:center}
+button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer}
+.sens{font-size:12px;color:var(--inc);font-family:var(--font-num)}
+.msg{font-size:12px;color:var(--bad);min-height:0}
+
+/* 내역 */
+.tablewrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+th:first-child,td:first-child{text-align:left}
+td.n{font-family:var(--font-num);font-variant-numeric:tabular-nums;white-space:nowrap}
+td small{display:block;color:var(--muted);font-size:12px}
+tr.sec td{background:var(--soft);font-weight:700;font-size:13px}
+tr.sec.cost td{color:var(--cost)} tr.sec.inc td{color:var(--inc)}
+tr.sum td{font-weight:700}
+.ref{font-size:13px;color:var(--muted);margin:10px 12px 12px}
+.notes{font-size:13px;color:var(--muted);margin:0;padding-left:1.2em;display:grid;gap:4px;max-width:80ch}
+.links{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:14px}
+.foot{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){.fill{transition:none}}
+[hidden]{display:none!important}
+.foot a{color:var(--link)}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <h1>집값 뜯어보기</h1>
+    <p class="lede">아파트 거래시세를 땅값·건물값으로 본 값(원가방식)과 월세로 본 값(수익방식)으로 나눠, 각각 시세의 몇 %인지 봅니다. 처음 숫자는 가상의 예시예요. 감정평가가 아닌 학습용 계산입니다.</p>
+  </header>
+
+  <section class="result" aria-label="거래시세 대비 비율">
+    <p class="sr" id="srSum" aria-live="polite"></p>
+    <div class="bar-row cost">
+      <span class="name">원가방식</span>
+      <div class="track"><div class="fill" id="fillC"></div><div class="mark" id="markC"></div></div>
+      <div class="figure"><span class="pct" id="pctC">-</span><span class="amt" id="amtC"></span></div>
+    </div>
+    <div class="bar-row inc">
+      <span class="name">수익방식</span>
+      <div class="track"><div class="fill" id="fillI"></div><div class="mark" id="markI"></div></div>
+      <div class="figure"><span class="pct" id="pctI">-</span><span class="amt" id="amtI"></span></div>
+    </div>
+    <div class="scale-note"><i></i><span id="scaleNote">점선 = 거래시세</span></div>
+    <p class="disclaim">비율은 넣은 값으로 계산한 결과이며, 싸다·비싸다를 뜻하지 않아요.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-mkt">
+    <h2 id="h-mkt">거래시세</h2>
+    <div class="row"><label for="mktE">최근 실거래가<small>호가가 아닌 같은 평형의 최근 실거래가. 12억 5천만 원이면 12와 5</small></label>
+      <div class="eok"><input type="text" inputmode="numeric" id="mktE" aria-label="거래시세 억"><span class="u">억</span><input type="text" inputmode="decimal" id="mktC" aria-label="거래시세 천만"><span class="u">천만</span></div></div>
+    <div class="msg" id="mktMsg"></div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel cost" aria-labelledby="h-cost">
+      <h2 id="h-cost">원가방식: 땅값 + 건물값</h2>
+      <div class="row"><label for="land">대지지분 (㎡)<small>등기부 '대지권의 표시'에 나오는 내 몫의 땅 면적</small></label><input type="text" inputmode="decimal" id="land"></div>
+      <div class="row"><label for="jiga">공시지가 (원/㎡)<small>단지 땅의 개별공시지가. 아래 '자료 찾는 곳'에서 조회</small></label><input type="text" inputmode="numeric" id="jiga" data-money></div>
+      <div class="row"><label for="mult">공시지가 대비 배수<span class="tag">가정값</span><small>기본값 1.53 = 1 ÷ 국토부 표준토지 목표 시세반영률 65.5%. 공시지가를 그대로 보려면 1, 시세에 더 가깝다고 보면 올려요</small></label><input type="text" inputmode="decimal" id="mult"></div>
+      <div class="row"><label for="pyeong">평형 (공급면적, 평)<small id="bandHint">34평형처럼 부르는 면적</small></label><input type="text" inputmode="decimal" id="pyeong"></div>
+      <div class="row"><label for="built">준공연도<small>건물값을 해마다 깎는 데 써요</small></label><input type="text" inputmode="numeric" id="built"></div>
+      <details class="more">
+        <summary>자세히 (대지지분 계산, 건축비 표, 내용연수)</summary>
+        <div class="inner">
+          <div class="helper">
+            <span class="hint">대지지분을 모르면: 단지 대지면적 × 대지권 비율(등기부)</span>
+            <div class="row"><label for="siteArea">단지 대지면적 (㎡)</label><input type="text" inputmode="decimal" id="siteArea"></div>
+            <div class="two"><input type="text" inputmode="decimal" id="ratioA" aria-label="대지권 비율 분자" placeholder="분자"><span>/</span><input type="text" inputmode="decimal" id="ratioB" aria-label="대지권 비율 분모" placeholder="분모"></div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" id="landApply">대지지분에 넣기</button><span class="hint" id="landOut"></span></div>
+          </div>
+          <div class="row"><label for="floors">동의 최고 층수 (사는 층 아님)<small>건축비 표의 줄을 골라요. 50층 이상은 46~49층 값(초고층 가산 없음)</small></label><select id="floors"></select></div>
+          <div class="row"><label for="excl">전용면적 (㎡)<small id="exclHint">비우면 평형으로 추정</small></label><input type="text" inputmode="decimal" id="excl"></div>
+          <div class="row"><label for="life">내용연수 (년)<span class="tag">가정값</span><small>건물을 다 쓰는 데 걸린다고 보는 해. 해마다 같은 금액씩 깎아요(정액법)</small></label><input type="text" inputmode="numeric" id="life"></div>
+          <div class="row"><label for="adj">건축비 조정 (%)<small>기본형건축비는 분양가상한제 기준이라 실제 공사비와 다를 수 있어요. 100이면 고시값 그대로</small></label><input type="text" inputmode="decimal" id="adj"></div>
+        </div>
+      </details>
+    </section>
+
+    <section class="panel inc" aria-labelledby="h-inc">
+      <h2 id="h-inc">수익방식: 임대수익 ÷ 환원율</h2>
+      <div class="row"><label for="depE">보증금<small>같은 평형의 최근 월세 거래</small></label>
+        <div class="eok"><input type="text" inputmode="numeric" id="depE" aria-label="보증금 억"><span class="u">억</span><input type="text" inputmode="decimal" id="depC" aria-label="보증금 천만"><span class="u">천만</span></div></div>
+      <div class="row"><label for="rent">월세 (원)<small>전세면 0</small></label><input type="text" inputmode="numeric" id="rent" data-money></div>
+      <div class="msg" id="incMsg"></div>
+      <div class="row"><label for="cap">환원율 (%)<span class="tag">가정값</span><small>기본값 3.8% = 국고채 10년 금리(위험 가산도, 오를 기대도 넣지 않은 값). 위험·관리 부담을 더하면 올리고, 월세·집값이 오를 기대를 넣으면 내려요</small><span class="sens" id="capSens"></span></label><input type="text" inputmode="decimal" id="cap"></div>
+      <details class="more">
+        <summary>자세히 (보증금 운용이율, 공실, 경비)</summary>
+        <div class="inner">
+          <div class="row"><label for="depRate">보증금 운용이율 (%)<span class="tag">가정값</span><small>보증금을 1년 굴려 얻는다고 보는 율. 기본값 3.7% = 국고채 3년 금리</small></label><input type="text" inputmode="decimal" id="depRate"></div>
+          <div class="row"><label for="vac">공실·손실 (%)<small>세입자가 없거나 못 받는 달의 비율</small></label><input type="text" inputmode="decimal" id="vac"></div>
+          <div class="row"><label for="opex">연 경비 (원)<small>집주인이 내는 재산세·수선비 등. 관리비는 세입자 부담이면 빼요</small></label><input type="text" inputmode="numeric" id="opex" data-money></div>
+        </div>
+      </details>
+    </section>
+  </div>
+
+  <section aria-labelledby="h-detail">
+    <h2 id="h-detail">계산 내역</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>항목 · 계산</th><th>금액</th></tr></thead>
+        <tbody id="detail"></tbody>
+      </table>
+      <p class="ref" id="ref"></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-links">
+    <h2 id="h-links">자료 찾는 곳</h2>
+    <div class="links">
+      <a href="https://www.realtyprice.kr" target="_blank" rel="noopener">부동산 공시가격 알리미 (개별공시지가)</a>
+      <a href="https://rt.molit.go.kr" target="_blank" rel="noopener">국토교통부 실거래가 공개시스템 (매매·월세)</a>
+      <a href="https://www.iros.go.kr" target="_blank" rel="noopener">인터넷등기소 (대지권 비율)</a>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-notes">
+    <h2 id="h-notes">계산 가정</h2>
+    <ul class="notes">
+      <li>아파트는 감정평가에서 실제 거래 사례와 견주는 방법(거래사례비교법)이 주된 방법이고(감정평가에 관한 규칙 제16조), 원가·수익방식은 그 값을 다른 방식으로 견줘 보는 데 씁니다(같은 규칙 제12조 제2항). 이 계산은 두 방식으로 본 값을 거래시세와 나란히 놓아 보는 학습용이며 감정평가가 아닙니다.</li>
+      <li>건물값의 신축 단가는 「분양가상한제 적용주택의 기본형건축비 및 가산비용」(국토교통부 고시 제2026-488호, 2026-09-15 시행)의 지상층건축비(주택공급면적 1㎡당, 부가세 포함)입니다. 지하주차장 건축비와 초고층·구조 가산은 넣지 않았습니다.</li>
+      <li>건물값은 경과연수만큼 해마다 같은 금액씩 깎고(정액법, 남는 값 0), 경과연수는 올해 연도에서 준공연도를 뺀 값입니다.</li>
+      <li>땅값은 대지지분 × 공시지가 × 배수입니다. 배수 기본값 1.53은 국토교통부가 2026-11-20 발표한 2027년 표준토지 목표 시세반영률 65.5%로 1 ÷ 0.655입니다. 65.5%는 표준토지의 전국 목표라, 입력하는 개별공시지가의 실제 반영률은 지역·필지마다 다릅니다.</li>
+      <li>건축비 표의 전용면적 칸은 전용면적을 비워 두면 공급면적 × 0.75로 추정해 고릅니다. 59㎡형처럼 경계에 가까운 평형은 '자세히'에서 전용면적을 넣으면 정확해집니다.</li>
+      <li>수익방식은 한 해 순수익을 환원율로 나누는 방법(직접환원법)입니다. 환원율 기본값 3.8%는 국고채 10년 금리 3.832%(2026-11-27, 한국은행 ECOS)로, 위험 가산도 앞으로 오를 기대도 넣지 않은 기준입니다. 보증금 운용이율 기본값 3.7%는 같은 날 국고채 3년 금리 3.685%입니다. 결과가 이 값들에 크게 좌우됩니다.</li>
+      <li>결과는 매수·매도 판단이나 권유가 아닙니다.</li>
+    </ul>
+  </section>
+
+  <div class="foot">
+    <button type="button" id="reset">예시 값으로 되돌리기</button>
+    <span>개인이 만든 비공식 학습용 계산 도구이며 감정평가가 아닙니다. 입력값은 이 기기 브라우저에만 저장되고 어디로도 보내지 않습니다. <a href="https://github.com/henmoogi/house-price-breakdown">소스 보기(GitHub)</a></span>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+var $ = function(id){ return document.getElementById(id); };
+var KEY = 'house-breakdown-v1'; // 기본값(금리·건축비 표)을 바꾸면 판 번호를 올림
+var THIS_YEAR = new Date().getFullYear();
+var PY = 3.3058; // 1평 = 3.3058㎡
+// 기본형건축비 지상층건축비(천원/㎡, 주택공급면적 기준, 부가세 포함), 국토교통부 고시 제2026-488호(2026-09-15 시행)
+// 열: 전용 40 이하, 40~50, 50~60, 60~85, 85~105, 105~125, 125 초과
+var COST = [
+  ['5층 이하',      [2206,2337,2477,2293,2323,2222,2298]],
+  ['6~10층',        [2360,2500,2650,2454,2486,2378,2459]],
+  ['11~15층',       [2215,2346,2487,2302,2332,2231,2307]],
+  ['16~25층',       [2240,2372,2514,2328,2358,2256,2333]],
+  ['26~30층',       [2275,2410,2554,2365,2396,2292,2370]],
+  ['31~35층',       [2311,2448,2595,2402,2434,2328,2407]],
+  ['36~40층',       [2347,2486,2635,2440,2471,2364,2445]],
+  ['41~45층',       [2378,2519,2670,2472,2504,2396,2477]],
+  ['46~49층(50층 이상 포함)', [2452,2598,2753,2549,2582,2470,2554]]
+];
+var BANDS = ['40㎡ 이하','40~50㎡','50~60㎡','60~85㎡','85~105㎡','105~125㎡','125㎡ 초과'];
+function bandOf(e){ return e <= 40 ? 0 : e <= 50 ? 1 : e <= 60 ? 2 : e <= 85 ? 3 : e <= 105 ? 4 : e <= 125 ? 5 : 6; }
+
+var EXAMPLE = {
+  mktE:'12', mktC:'0',
+  land:'40', jiga:'10,000,000', mult:'1.53', pyeong:'34', built:String(THIS_YEAR - 21),
+  floors:'3', excl:'', life:'50', adj:'100', siteArea:'', ratioA:'', ratioB:'',
+  depE:'1', depC:'0', rent:'2,500,000', cap:'3.8', depRate:'3.7', vac:'0', opex:'0'
+};
+var FIELDS = Object.keys(EXAMPLE);
+
+COST.forEach(function(r, i){ var o = document.createElement('option'); o.value = i; o.textContent = r[0]; $('floors').appendChild(o); });
+
+function num(id){ var v = ($(id).value || '').replace(/[^0-9.]/g, ''); var n = parseFloat(v); return isFinite(n) ? n : 0; }
+function eokVal(e, c){ return num(e) * 1e8 + num(c) * 1e7; }
+function won(n){ return Math.round(n).toLocaleString('ko-KR') + '원'; }
+function korMoney(n){
+  var r = Math.round(n / 1e4) * 1e4, neg = r < 0; r = Math.abs(r);
+  var j = Math.floor(r / 1e12), e = Math.floor((r - j * 1e12) / 1e8), m = Math.round((r - j * 1e12 - e * 1e8) / 1e4);
+  var parts = [];
+  if (j > 0) parts.push(j.toLocaleString('ko-KR') + '조');
+  if (e > 0) parts.push(e.toLocaleString('ko-KR') + '억');
+  if (m > 0 || parts.length === 0) parts.push(m.toLocaleString('ko-KR') + '만');
+  return (neg ? '-' : '') + parts.join(' ') + ' 원';
+}
+function approx(n){ return '약 ' + korMoney(Math.round(n / 5e5) * 5e5); }
+function pct(x){ return isFinite(x) ? (Math.round(x * 10) / 10).toLocaleString('ko-KR', {minimumFractionDigits:1, maximumFractionDigits:1}) + '%' : '-'; }
+
+function calc(){
+  var mkt = eokVal('mktE', 'mktC');
+  // 원가방식
+  var landArea = num('land'), jiga = num('jiga'), mult = num('mult');
+  var landVal = landArea * jiga * mult;
+  var supply = num('pyeong') * PY;
+  var exclAuto = supply * 0.75;
+  var excl = num('excl') > 0 ? num('excl') : exclAuto;
+  var row = parseInt($('floors').value, 10);
+  if (!(row >= 0 && row < COST.length)){ row = 3; $('floors').value = '3'; }
+  var band = bandOf(excl);
+  var adjPct = num('adj') > 0 ? num('adj') : 100; // 비우면 고시값 그대로
+  var unit = COST[row][1][band] * 1000 * (adjPct / 100);
+  var newCost = unit * supply;
+  var builtY = Math.round(num('built'));
+  var age = builtY > 0 ? Math.max(0, THIS_YEAR - builtY) : 0;
+  var life = num('life') > 0 ? num('life') : 50;
+  var remain = Math.max(0, 1 - age / life);
+  var bldVal = newCost * remain;
+  var costVal = landVal + bldVal;
+  // 수익방식
+  var dep = eokVal('depE', 'depC'), rent = num('rent');
+  var gross = rent * 12 + dep * num('depRate') / 100;
+  var vacP = Math.min(100, Math.max(0, num('vac')));
+  var noi = gross * (1 - vacP / 100) - num('opex');
+  var cap = num('cap') / 100;
+  // 빈 칸 점검: 비거나 0이면 계산하지 않고 알림
+  var NAMES = {land:'대지지분', jiga:'공시지가', mult:'배수', pyeong:'평형', built:'준공연도'};
+  var missC = ['land','jiga','mult','pyeong','built'].filter(function(k){ return !(num(k) > 0); });
+  if (builtY > THIS_YEAR) missC.push('built');
+  var missI = [];
+  if (!(cap > 0)) missI.push('cap');
+  if (!(rent > 0 || dep > 0)) missI.push('rent');
+  var costOK = missC.length === 0, incOK = missI.length === 0;
+  var incVal = incOK ? noi / cap : NaN;
+  if (!costOK) costVal = NaN;
+  return { mkt:mkt, landArea:landArea, jiga:jiga, mult:mult, landVal:landVal, supply:supply, excl:excl, exclAuto:exclAuto,
+    row:row, band:band, unit:unit, newCost:newCost, age:age, life:life, remain:remain, bldVal:bldVal, costVal:costVal,
+    dep:dep, rent:rent, gross:gross, noi:noi, cap:cap, incVal:incVal, vacP:vacP,
+    missC:missC, missI:missI, names:NAMES, costOK:costOK, incOK:incOK,
+    rC: mkt > 0 && costOK ? costVal / mkt * 100 : NaN, rI: mkt > 0 && incOK ? incVal / mkt * 100 : NaN };
+}
+
+function render(){
+  var r = calc();
+  var bad = r.mkt <= 0;
+  $('mktMsg').textContent = bad ? '거래시세를 넣으면 비율이 나와요.' : '';
+  var c = num('mktC'); $('mktC').classList.toggle('err', c >= 10);
+  if (c >= 10) $('mktMsg').textContent = '천만 칸은 0부터 9까지예요. 5천만 원이면 5를 넣어요.';
+  var dc = num('depC'); $('depC').classList.toggle('err', dc >= 10);
+  // 빈 칸 표시
+  ['land','jiga','mult','pyeong','built'].forEach(function(k){ $(k).classList.toggle('err', r.missC.indexOf(k) >= 0); });
+  $('cap').classList.toggle('err', r.missI.indexOf('cap') >= 0);
+  var im = [];
+  if (dc >= 10) im.push('보증금 천만 칸은 0부터 9까지예요.');
+  if (r.missI.indexOf('rent') >= 0) im.push('보증금이나 월세를 넣어 주세요.');
+  if (r.missI.indexOf('cap') >= 0) im.push('환원율을 넣어 주세요.');
+  $('incMsg').textContent = im.join(' ');
+  var maxR = Math.max(100, isFinite(r.rC) ? r.rC : 0, isFinite(r.rI) ? r.rI : 0) * 1.08;
+  function bar(f, m, v){ $(f).style.width = (isFinite(v) ? Math.max(0, v) / maxR * 100 : 0) + '%'; $(m).style.left = (100 / maxR * 100) + '%'; }
+  bar('fillC', 'markC', r.rC); bar('fillI', 'markI', r.rI);
+  $('pctC').textContent = bad ? '-' : pct(r.rC);
+  $('pctI').textContent = bad ? '-' : pct(r.rI);
+  $('amtC').textContent = r.costOK
+    ? approx(r.costVal) + ' (땅 ' + approx(r.landVal).replace('약 ', '') + ' + 건물 ' + approx(r.bldVal).replace('약 ', '') + ')'
+    : (num('built') > THIS_YEAR ? '준공연도는 올해 이전으로 넣어 주세요'
+      : r.missC.map(function(k){ return r.names[k]; }).filter(function(v, i, s){ return s.indexOf(v) === i; }).join(', ') + ' 칸을 채워 주세요');
+  $('amtI').textContent = r.incOK ? approx(r.incVal) : (r.missI.indexOf('cap') >= 0 ? '환원율을 넣어 주세요' : '보증금이나 월세를 넣어 주세요');
+  $('scaleNote').textContent = '점선 = 거래시세 ' + (bad ? '' : korMoney(r.mkt)) + ' (100%)';
+  $('srSum').textContent = bad ? '' : '거래시세 대비 원가방식 ' + pct(r.rC) + ', 수익방식 ' + pct(r.rI);
+  $('exclHint').textContent = '비우면 평형으로 추정 (지금 약 ' + (Math.round(r.exclAuto * 10) / 10) + '㎡, 공급면적 × 0.75)';
+  $('bandHint').textContent = '34평형처럼 부르는 면적 · 건축비 표: ' + COST[r.row][0] + ', 전용 ' + BANDS[r.band] + ' 칸';
+  // 환원율 ±0.5%p 영향
+  if (r.mkt > 0 && r.cap > 0 && r.incOK){
+    var lo = r.cap - 0.005, hi = r.cap + 0.005;
+    $('capSens').textContent = (lo > 0 ? '환원율 ' + pct(lo * 100) + '면 ' + pct(r.noi / lo / r.mkt * 100) + ' · ' : '') + pct(hi * 100) + '면 ' + pct(r.noi / hi / r.mkt * 100);
+  } else $('capSens').textContent = '';
+
+  var rows = [
+    ['sec cost', '원가방식', '', ''],
+    ['', '땅값', r.landArea + '㎡ × ' + won(r.jiga) + ' × ' + r.mult, won(r.landVal)],
+    ['', '건물 신축 단가', '기본형건축비 ' + COST[r.row][0] + ', 전용 ' + BANDS[r.band], (r.unit / 1000).toLocaleString('ko-KR', {maximumFractionDigits:0}) + '천원/㎡'],
+    ['', '건물 신축 값', '단가 × 공급면적 ' + (Math.round(r.supply * 10) / 10) + '㎡', won(r.newCost)],
+    ['', '건물값', '× 남은 비율 ' + pct(r.remain * 100) + ' (경과 ' + r.age + '년 / 내용연수 ' + r.life + '년, ' + THIS_YEAR + '년 기준)', won(r.bldVal)],
+    ['sum', '원가방식으로 본 값', '땅값 + 건물값', r.costOK ? won(r.costVal) : '-'],
+    ['sec inc', '수익방식', '', ''],
+    ['', '한 해 총수익', '월세 × 12 + 보증금 × ' + num('depRate') + '%', won(r.gross)],
+    ['', '한 해 순수익', '× (1 − 공실 ' + r.vacP + '%) − 경비', won(r.noi)],
+    ['sum', '수익방식으로 본 값', '순수익 ÷ 환원율 ' + num('cap') + '%', isFinite(r.incVal) ? won(r.incVal) : '-']
+  ];
+  $('detail').innerHTML = rows.map(function(x){
+    var cls = x[0] ? ' class="' + x[0] + '"' : '';
+    if (x[0].indexOf('sec') === 0) return '<tr' + cls + '><td colspan="2">' + x[1] + '</td></tr>';
+    return '<tr' + cls + '><td>' + x[1] + '<small>' + x[2] + '</small></td><td class="n">' + x[3] + '</td></tr>';
+  }).join('');
+  $('ref').textContent = r.mkt > 0 && r.gross > 0
+    ? '참고: 거래시세 ÷ 한 해 총수익 = ' + (Math.round(r.mkt / r.gross * 10) / 10) + '배 · 한 해 순수익 ÷ 거래시세 = ' + pct(r.noi / r.mkt * 100)
+    : '';
+}
+
+// 쉼표를 넣으며 커서 자리 유지
+function formatMoney(el){
+  var start = el.selectionStart || 0;
+  var digitsBefore = el.value.slice(0, start).replace(/[^0-9]/g, '').length;
+  var raw = el.value.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+  var fmt = raw === '' ? '' : Number(raw).toLocaleString('ko-KR');
+  el.value = fmt;
+  var pos = 0, seen = 0;
+  while (pos < fmt.length && seen < digitsBefore){ if (/[0-9]/.test(fmt[pos])) seen++; pos++; }
+  try { el.setSelectionRange(pos, pos); } catch (e) {}
+}
+function save(){ var o = {}; FIELDS.forEach(function(k){ o[k] = $(k).value; }); try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) {} }
+function apply(o){ FIELDS.forEach(function(k){ $(k).value = (o && o[k] != null) ? o[k] : EXAMPLE[k]; }); }
+function load(){ var s = null; try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; } apply(s && typeof s === 'object' ? s : EXAMPLE); }
+
+// 칸 설명(small)을 라벨 밖으로 빼고 aria-describedby로 연결해, 화면 읽기에서 칸 이름이 짧게 읽히게
+document.querySelectorAll('.row > label').forEach(function(lab){
+  var sm = lab.querySelectorAll('small, .sens'); if (!sm.length) return;
+  var box = document.createElement('div'); box.className = 'lab';
+  lab.parentNode.insertBefore(box, lab); box.appendChild(lab);
+  var ids = [];
+  Array.prototype.forEach.call(sm, function(s, i){ if (!s.id) s.id = 'd-' + lab.htmlFor + '-' + i; ids.push(s.id); box.appendChild(s); });
+  var ctl = $(lab.htmlFor); if (ctl) ctl.setAttribute('aria-describedby', ids.join(' '));
+});
+// 사용자가 입력했을 때만 저장(처음 연 사람의 예시 값은 저장하지 않음)
+function onUser(){ render(); save(); }
+document.querySelectorAll('input[data-money]').forEach(function(el){ el.addEventListener('input', function(){ formatMoney(el); onUser(); }); });
+document.querySelectorAll('input:not([data-money]), select').forEach(function(el){ el.addEventListener('input', onUser); el.addEventListener('change', onUser); });
+$('landApply').addEventListener('click', function(){
+  var a = num('siteArea'), p = num('ratioA'), q = num('ratioB');
+  if (!(a > 0 && p > 0 && q > 0)){ $('landOut').textContent = '세 칸을 모두 넣어 주세요.'; return; }
+  var v = Math.round(a * p / q * 100) / 100;
+  $('land').value = String(v);
+  $('landOut').textContent = '대지지분 ' + v + '㎡로 넣었어요.';
+  onUser();
+});
+$('reset').addEventListener('click', function(){ try { localStorage.removeItem(KEY); } catch (e) {} apply(EXAMPLE); $('landOut').textContent = ''; render(); });
+
+load();
+render();
+})();
+</script>
+</body>
+</html>
